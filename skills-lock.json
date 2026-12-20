@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "cook": {
+      "commit": "5e321f1b03a1154ea7a09576ee654ed05514bbe2",
+      "computedHash": "5389bc1836b3bc4a87be00c97f01fccab389bd38e03e5ac0b078570073dc6a99",
+      "skillPath": "SKILL.md",
+      "source": "Leonxlnx/cook",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
