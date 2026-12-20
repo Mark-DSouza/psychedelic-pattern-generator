@@ -1,0 +1,27 @@
+# Psychedelic Shape Generator
+
+A browser app that draws a slowly moving, mirror-symmetric neon pattern in the style of the images in `references/`. Everything is drawn live by one WebGL fragment shader, with no image assets.
+
+## Use it
+
+- **Randomize** (or press `R`) picks new seed values. It test-renders each candidate at low resolution and keeps only ones that come out colourful and balanced (not mostly dark, washed out, or one colour).
+- **Adjust seeds** (or `S`) opens the seed screen: seed number, palette, mirror style (quad mirror like the references, or kaleidoscope), folds, warp, zoom, swirl, colour bands, orbs, outlines, hue shift and speed. Changes morph smoothly instead of cutting.
+- **Seed code**: every setting is packed into a short code like `4207-0-q-8-90-160-60-6-45-60-70-0`. It is kept in the page URL, so a link always reopens the same pattern. Paste a code into the seed screen to load it.
+- `Space` pauses, `P` saves a PNG, `H` hides the controls.
+
+## Run it
+
+```bash
+npm install
+npm run dev      # local dev server
+npm run build    # static build in dist/, works from any folder
+```
+
+## How it works
+
+- `src/shader.ts`: the pattern. Mirror or kaleidoscope fold, an animated radial twist, three layers of domain-warped noise, colour bands from cosine palettes with ink outlines and airbrush shading, dark gaps with stippled dots, and shaded orbs and eyes.
+- `src/params.ts`: the seed values, their ranges, palettes, the random "sweet spot" ranges and the seed code format.
+- `src/renderer.ts`: WebGL setup, smooth morphing between settings, adaptive resolution for weak GPUs, the low-resolution quality check, and PNG export.
+- `src/main.ts`: the main screen and the seed screen.
+
+`cook/` holds the brief and round log from building it with the cook skill.
