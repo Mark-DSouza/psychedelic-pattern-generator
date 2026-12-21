@@ -32,3 +32,10 @@ Changes:
 - A new seed, palette, mirror style or fold count now crossfades: the old pattern stays and the new one fades in over 1.6 s. Morphing the noise offsets caused the rapid incoherent shapes. Small slider changes still morph.
 - Every palette colour is folded into a cool hue range (green 125° to purple 295°) with a seamless triangle fold, so yellow and orange no longer appear. Renamed three palettes to match.
 Result: crossfade frames read as one calm dissolve; six random results all blue, green, teal and purple.
+
+## Round 07-09 (Mark's feedback, Dec 21)
+Feedback: "add a slider for geometricity ... higher geometricity would give you sharp lines like triangular kaleidoscopic patterns. Medium geometricity would give you sinusoidal curves. And lower geometricity would give your the current diffused patterns"; "the number of colors is low. Increase the number of colors in the same palette."
+Changes:
+- Geometricity (0..1): blends the noise field (low) into interfering sine waves (middle) into a folded-space field cut by straight lines at 120 degrees (high). Noise warp and swirl fade out as it rises so lines stay straight. Randomize picks it; old 12-part codes still load with geometricity 0.
+- Palettes rebuilt in HSV: hue sweeps green to purple with an S-curve so green and purple get as much room as blue; saturation and brightness cycle at other rates; each band also shifts hue across its width. Top of range capped at 288 degrees to stay purple, not pink.
+Result: low/medium/high read clearly as diffuse/curvy/geometric; frames show lime, emerald, teal, cyan, azure, indigo, violet and purple.

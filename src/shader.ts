@@ -25,10 +25,12 @@ uniform float uBands;    // number of colour bands
 uniform float uOrbs;     // orb / eye density 0..1
 uniform float uInk;      // dark outline strength 0..1
 uniform float uHue;      // hue rotation 0..1
-uniform vec3  uPalA;
-uniform vec3  uPalB;
-uniform vec3  uPalC;
-uniform vec3  uPalD;
+uniform float uGeo;      // geometricity: 0 diffuse noise, 0.5 sinusoidal curves, 1 sharp triangular facets
+// Palette, built in HSV so hue, saturation and brightness vary independently (more distinct colours):
+uniform vec3  uPalA;     // hue low, hue high (0..1, inside the cool range), saturation base
+uniform vec3  uPalB;     // saturation swing, brightness base, brightness swing
+uniform vec3  uPalC;     // hue, saturation and brightness frequencies (deliberately unequal)
+uniform vec3  uPalD;     // hue, saturation and brightness phases
 uniform vec3  uBg;       // deep background colour
 
 const float TAU = 6.28318530718;
@@ -77,17 +79,18 @@ vec3 hsv2rgb(vec3 c) {
   return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
 }
 
-// Cool hue range: every palette colour is folded into green -> teal -> blue -> purple,
-// so yellow and orange never appear. The fold is a triangle wave, so it has no seam.
-const float HUE_LO = 125.0 / 360.0;
-const float HUE_HI = 295.0 / 360.0;
+float tri1(float x) { return abs(fract(x) - 0.5) * 2.0; }
 
+// Colours stay in the cool range (green, teal, blue, purple). Hue sweeps that range with a
+// seamless triangle wave, while saturation and brightness cycle at other rates, so neighbouring
+// bands get clearly different colours: mint, emerald, teal, cyan, azure, indigo, violet, lavender.
 vec3 pal(float t) {
-  vec3 c = clamp(uPalA + uPalB * cos(TAU * (uPalC * t + uPalD + uHue)), 0.0, 1.0);
-  vec3 hsv = rgb2hsv(c);
-  float tri = 1.0 - abs(2.0 * hsv.x - 1.0);
-  hsv.x = mix(HUE_LO, HUE_HI, tri);
-  return hsv2rgb(hsv);
+  float th = tri1(uPalC.x * t + uPalD.x + uHue);
+  th = th * th * (3.0 - 2.0 * th); // spend less of the sweep on the wide blue middle, more on green and purple
+  float h = mix(uPalA.x, uPalA.y, th);
+  float sat = clamp(uPalA.z + uPalB.x * cos(TAU * (uPalC.y * t + uPalD.y)), 0.0, 1.0);
+  float val = clamp(uPalB.y + uPalB.z * cos(TAU * (uPalC.z * t + uPalD.z)), 0.0, 1.0);
+  return hsv2rgb(vec3(h, sat, val));
 }
 
 vec2 kaleido(vec2 p, float n) {
@@ -110,7 +113,7 @@ void main() {
 
   // Radial twist, animated
   float r = length(uv);
-  p = rot(uSwirl * sin(r * 3.2 - t * 0.35) * 0.9) * p;
+  p = rot(uSwirl * (1.0 - 0.85 * uGeo) * sin(r * 3.2 - t * 0.35) * 0.9) * p;
 
   p *= uZoom;
 
@@ -123,17 +126,52 @@ void main() {
     fbm(p + uWarp * 2.2 * q + vec2(1.7, 9.2) + t * 0.09),
     fbm(p + uWarp * 2.2 * q + vec2(8.3, 2.8) - t * 0.08)
   );
-  float v = fbm(p + uWarp * 2.6 * s - t * 0.03);
+  float vD = fbm(p + uWarp * 2.6 * s - t * 0.03);
+
+  // Seed-driven phases and frequencies for the curvy and geometric fields
+  float ph1 = fract(uSeed.x * 0.173) * TAU;
+  float ph2 = fract(uSeed.y * 0.137) * TAU;
+  float wk = 1.0 - smoothstep(0.0, 0.6, uGeo); // how much noise still bends the shapes
+
+  // Medium geometricity: smooth sinusoidal curves
+  vec2 ps = p + 0.6 * wk * (q - 0.5);
+  float fA = 2.2 + 1.4 * fract(uSeed.z * 0.11);
+  float fB = 1.8 + 1.4 * fract(uSeed.w * 0.19);
+  float vS = 0.5 + 0.17 * (
+      sin(ps.x * fA + 1.6 * sin(ps.y * fB + t * 0.35 + ph1))
+    + sin(ps.y * fA * 0.9 + 1.6 * sin(ps.x * fB * 1.1 - t * 0.3 + ph2))
+    + sin(length(ps) * fA * 1.3 - t * 0.4 + ph1));
+
+  // High geometricity: folded space (kaleidoscopic IFS) cut by straight lines in three
+  // directions 120 degrees apart, which gives sharp triangular facets
+  vec2 k = p * 1.1;
+  float ka = 0.5 + 0.4 * fract(uSeed.z * 0.07);
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i);
+    k = abs(k) - vec2(0.45 + 0.15 * sin(ph1 + fi), 0.3 + 0.1 * cos(ph2 + fi) + 0.05 * sin(t * 0.15));
+    k = rot(ka + 0.04 * sin(t * 0.1 + fi)) * k;
+  }
+  float gf = 1.6 + 0.8 * fract(uSeed.w * 0.07);
+  float vG = (tri1(k.x * gf + t * 0.04)
+            + tri1(dot(k, vec2(-0.5, 0.8660254)) * gf - t * 0.03)
+            + tri1(dot(k, vec2(-0.5, -0.8660254)) * gf)) / 3.0;
+
+  float gLo = smoothstep(0.0, 0.5, uGeo);
+  float gHi = smoothstep(0.5, 1.0, uGeo);
+  float v = mix(mix(vD, vS, gLo), vG, gHi);
+  // The curvy and geometric fields spread wider than the noise, so damp them for the dark-gap mask
+  float vm = mix(v, 0.5 + (v - 0.5) * 0.55, gLo);
 
   // Colour bands with shading inside each band and ink outlines between them
-  float field = v * 1.35 + 0.35 * length(q) + 0.25 * s.x;
+  float field = v * 1.35 + wk * (0.35 * length(q) + 0.25 * s.x) + (1.0 - wk) * 0.45;
   float b = field * uBands - t * 0.07;
   float band = floor(b);
   float f = fract(b);
 
   // Golden-ratio steps give neighbouring bands clearly different hues, like the refs
   float ci = band * 0.618 + field * 0.3 + 0.35 * q.y + 0.18 * length(uv);
-  vec3 col = pal(ci);
+  // Each band also sweeps through neighbouring hues across its width, so more colours show at once
+  vec3 col = pal(ci + f * 0.22);
   // Airbrushed shading: bright core fading darker to the band edges
   float shade = smoothstep(0.0, 0.5, f) * smoothstep(1.0, 0.55, f);
   col *= 0.4 + 0.68 * shade;
@@ -148,7 +186,7 @@ void main() {
   col *= mix(1.0, ink, uInk);
 
   // Deep background in the low parts of the field, like the dark navy gaps in the refs
-  float bgMask = smoothstep(0.43, 0.37, v + 0.03 * sin(t * 0.3));
+  float bgMask = smoothstep(0.43, 0.37, vm + 0.03 * sin(t * 0.3));
   vec3 bg = uBg * (0.6 + 0.8 * fbm(p * 3.0 + t * 0.05));
   // Tiny stippled dots scattered in the dark areas
   vec2 dg = p * 14.0 + q * 3.0;
@@ -157,7 +195,7 @@ void main() {
   float spk = smoothstep(0.12, 0.06, length(dl)) * step(0.62, dh);
   bg += pal(dh * 5.0) * spk * 1.2;
   // Glowing rim where colour meets the dark
-  float rimBg = smoothstep(0.37, 0.43, v) * smoothstep(0.49, 0.43, v);
+  float rimBg = smoothstep(0.37, 0.43, vm) * smoothstep(0.49, 0.43, vm);
   col = mix(col, bg, bgMask);
   col += pal(ci + 0.25) * 0.35 * rimBg * bgMask;
 

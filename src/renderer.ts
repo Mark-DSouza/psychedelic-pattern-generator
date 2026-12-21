@@ -3,7 +3,7 @@ import { PALETTES, seedOffsets, type Params } from './params';
 
 // Every numeric uniform eases toward its target, so changing a seed value morphs the pattern instead of cutting.
 interface State {
-  seed: number[]; orb: number; folds: number; warp: number; zoom: number; swirl: number;
+  seed: number[]; orb: number; folds: number; geo: number; warp: number; zoom: number; swirl: number;
   bands: number; orbs: number; ink: number; hue: number; speed: number;
   palA: number[]; palB: number[]; palC: number[]; palD: number[]; bg: number[];
 }
@@ -12,9 +12,10 @@ function stateFrom(p: Params): State {
   const pal = PALETTES[p.palette];
   const so = seedOffsets(p.seed);
   return {
-    seed: [...so.offsets], orb: so.orb, folds: p.folds, warp: p.warp, zoom: p.zoom, swirl: p.swirl,
+    seed: [...so.offsets], orb: so.orb, folds: p.folds, geo: p.geo, warp: p.warp, zoom: p.zoom, swirl: p.swirl,
     bands: p.bands, orbs: p.orbs, ink: p.ink, hue: p.hue, speed: p.speed,
-    palA: [...pal.a], palB: [...pal.b], palC: [...pal.c], palD: [...pal.d], bg: [...pal.bg],
+    palA: [pal.hue[0] / 360, pal.hue[1] / 360, pal.sat[0]], palB: [pal.sat[1], pal.val[0], pal.val[1]],
+    palC: [...pal.freq], palD: [...pal.phase], bg: [...pal.bg],
   };
 }
 
@@ -67,7 +68,7 @@ export class Renderer {
     const loc = gl.getAttribLocation(this.prog, 'aPos');
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    for (const n of ['uRes', 'uTime', 'uSeed', 'uOrbSeed', 'uFolds', 'uQuad', 'uWarp', 'uZoom', 'uSwirl', 'uBands', 'uOrbs', 'uInk', 'uHue', 'uPalA', 'uPalB', 'uPalC', 'uPalD', 'uBg']) {
+    for (const n of ['uRes', 'uTime', 'uSeed', 'uOrbSeed', 'uFolds', 'uGeo', 'uQuad', 'uWarp', 'uZoom', 'uSwirl', 'uBands', 'uOrbs', 'uInk', 'uHue', 'uPalA', 'uPalB', 'uPalC', 'uPalD', 'uBg']) {
       this.u[n] = gl.getUniformLocation(this.prog, n);
     }
   }
@@ -176,6 +177,7 @@ export class Renderer {
     gl.uniform1f(u.uOrbSeed, c.orb);
     gl.uniform1f(u.uFolds, c.folds);
     gl.uniform1f(u.uQuad, quad ? 1 : 0);
+    gl.uniform1f(u.uGeo, c.geo);
     gl.uniform1f(u.uWarp, c.warp);
     gl.uniform1f(u.uZoom, c.zoom);
     gl.uniform1f(u.uSwirl, c.swirl);

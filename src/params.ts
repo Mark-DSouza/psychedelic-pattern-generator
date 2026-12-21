@@ -4,21 +4,22 @@ export type Vec3 = [number, number, number];
 
 export interface Palette {
   name: string;
-  a: Vec3;
-  b: Vec3;
-  c: Vec3;
-  d: Vec3;
+  hue: [number, number];   // hue range in degrees, kept between green (~115) and purple (~300)
+  sat: [number, number];   // saturation base and swing
+  val: [number, number];   // brightness base and swing
+  freq: Vec3;              // hue, saturation and brightness cycle rates (unequal on purpose)
+  phase: Vec3;
   bg: Vec3;
 }
 
-// Cosine palettes tuned for saturated neon on a dark ground, like the references.
+// Cool palettes: blue, green and purple, with many distinct colours from varied saturation and brightness.
 export const PALETTES: Palette[] = [
-  { name: 'Aurora', a: [0.5, 0.5, 0.5], b: [0.5, 0.5, 0.5], c: [1.0, 1.0, 1.0], d: [0.0, 0.33, 0.67], bg: [0.05, 0.03, 0.22] },
-  { name: 'Deep Lagoon', a: [0.6, 0.45, 0.5], b: [0.5, 0.5, 0.5], c: [1.0, 1.0, 1.0], d: [0.0, 0.15, 0.4], bg: [0.14, 0.02, 0.2] },
-  { name: 'Peacock', a: [0.38, 0.45, 0.55], b: [0.5, 0.5, 0.45], c: [1.0, 1.0, 1.0], d: [0.5, 0.65, 0.8], bg: [0.02, 0.05, 0.2] },
-  { name: 'Blacklight', a: [0.55, 0.4, 0.6], b: [0.5, 0.5, 0.45], c: [1.0, 1.0, 1.0], d: [0.8, 0.1, 0.5], bg: [0.05, 0.0, 0.12] },
-  { name: 'Ultraviolet', a: [0.62, 0.45, 0.5], b: [0.45, 0.5, 0.5], c: [1.0, 1.0, 1.0], d: [0.9, 0.2, 0.45], bg: [0.1, 0.02, 0.16] },
-  { name: 'Electric Jungle', a: [0.45, 0.58, 0.45], b: [0.55, 0.45, 0.55], c: [1.0, 1.0, 1.0], d: [0.3, 0.6, 0.9], bg: [0.0, 0.06, 0.12] },
+  { name: 'Aurora', hue: [118, 288], sat: [0.86, 0.14], val: [0.8, 0.2], freq: [1.0, 0.73, 0.57], phase: [0.0, 0.2, 0.5], bg: [0.05, 0.03, 0.22] },
+  { name: 'Deep Lagoon', hue: [150, 285], sat: [0.86, 0.14], val: [0.76, 0.24], freq: [1.3, 0.81, 0.61], phase: [0.1, 0.4, 0.7], bg: [0.01, 0.06, 0.18] },
+  { name: 'Peacock', hue: [130, 288], sat: [0.86, 0.14], val: [0.8, 0.2], freq: [0.9, 1.1, 0.67], phase: [0.3, 0.6, 0.1], bg: [0.02, 0.05, 0.2] },
+  { name: 'Blacklight', hue: [190, 288], sat: [0.86, 0.14], val: [0.8, 0.2], freq: [1.1, 0.7, 0.53], phase: [0.5, 0.1, 0.3], bg: [0.05, 0.0, 0.12] },
+  { name: 'Ultraviolet', hue: [165, 288], sat: [0.86, 0.14], val: [0.78, 0.22], freq: [1.2, 0.59, 0.77], phase: [0.7, 0.3, 0.9], bg: [0.08, 0.02, 0.18] },
+  { name: 'Electric Jungle', hue: [115, 255], sat: [0.86, 0.14], val: [0.78, 0.22], freq: [1.0, 0.9, 0.62], phase: [0.2, 0.8, 0.4], bg: [0.0, 0.06, 0.12] },
 ];
 
 export interface Params {
@@ -27,6 +28,7 @@ export interface Params {
   hue: number;       // 0..1 hue rotation
   quad: boolean;     // quad mirror (references) vs radial kaleidoscope
   folds: number;     // 3..16 kaleidoscope segments (radial mode)
+  geo: number;       // 0..1 geometricity: diffuse, curvy, sharp
   warp: number;      // 0..1.5
   zoom: number;      // 0.6..3
   swirl: number;     // 0..2
@@ -38,8 +40,9 @@ export interface Params {
 
 export interface Range { min: number; max: number; step: number; label: string; hint: string }
 
-export const RANGES: Record<'seed' | 'hue' | 'folds' | 'warp' | 'zoom' | 'swirl' | 'bands' | 'orbs' | 'ink' | 'speed', Range> = {
+export const RANGES: Record<'seed' | 'geo' | 'hue' | 'folds' | 'warp' | 'zoom' | 'swirl' | 'bands' | 'orbs' | 'ink' | 'speed', Range> = {
   seed: { min: 1, max: 999999, step: 1, label: 'Seed', hint: 'Shapes and layout' },
+  geo: { min: 0, max: 1, step: 0.01, label: 'Geometricity', hint: 'Diffuse, curvy or sharp' },
   hue: { min: 0, max: 1, step: 0.01, label: 'Hue shift', hint: 'Rotates every colour' },
   folds: { min: 3, max: 16, step: 1, label: 'Folds', hint: 'Kaleidoscope segments' },
   warp: { min: 0, max: 1.5, step: 0.01, label: 'Warp', hint: 'How liquid the shapes are' },
@@ -57,6 +60,7 @@ export const DEFAULTS: Params = {
   hue: 0,
   quad: true,
   folds: 8,
+  geo: 0,
   warp: 0.9,
   zoom: 1.6,
   swirl: 0.6,
@@ -101,10 +105,11 @@ export function randomParams(rand: () => number = Math.random): Params {
     hue: round(rand(), 0.01),
     quad,
     folds: foldChoices[Math.floor(rand() * foldChoices.length)],
+    geo: round(rand(), 0.01),
     warp: round(lerp(0.6, 1.25, rand()), 0.01),
     zoom: round(lerp(1.1, 2.3, rand()), 0.01),
     swirl: round(lerp(0.2, 1.2, rand()), 0.01),
-    bands: Math.round(lerp(4, 9, rand())),
+    bands: Math.round(lerp(5, 11, rand())),
     orbs: round(rand() < 0.2 ? 0 : lerp(0.25, 0.75, rand()), 0.01),
     ink: round(lerp(0.35, 0.85, rand()), 0.01),
     speed: round(lerp(0.45, 1.0, rand()), 0.01),
@@ -123,21 +128,21 @@ export function sanitize(p: Partial<Params>): Params {
   return out;
 }
 
-// Share code, e.g. "4207-0-q-8-90-160-60-6-45-60-70-0" kept short and human-readable.
+// Share code, e.g. "4207-0-q-8-90-160-60-6-45-60-70-0-50" kept short and human-readable.
 export function encode(p: Params): string {
   const pct = (v: number) => Math.round(v * 100);
-  return [p.seed, p.palette, p.quad ? 'q' : 'k', p.folds, pct(p.warp), pct(p.zoom), pct(p.swirl), p.bands, pct(p.orbs), pct(p.ink), pct(p.speed), pct(p.hue)].join('-');
+  return [p.seed, p.palette, p.quad ? 'q' : 'k', p.folds, pct(p.warp), pct(p.zoom), pct(p.swirl), p.bands, pct(p.orbs), pct(p.ink), pct(p.speed), pct(p.hue), pct(p.geo)].join('-');
 }
 
 export function decode(code: string): Params | null {
   const parts = code.trim().replace(/^#/, '').split('-');
-  if (parts.length !== 12) return null;
+  if (parts.length !== 12 && parts.length !== 13) return null; // 12 = codes made before geometricity
   const n = parts.map((x) => Number(x));
   if (parts[2] !== 'q' && parts[2] !== 'k') return null;
   if (n.some((x, i) => i !== 2 && !Number.isFinite(x))) return null;
   return sanitize({
     seed: n[0], palette: n[1], quad: parts[2] === 'q', folds: n[3],
     warp: n[4] / 100, zoom: n[5] / 100, swirl: n[6] / 100, bands: n[7],
-    orbs: n[8] / 100, ink: n[9] / 100, speed: n[10] / 100, hue: n[11] / 100,
+    orbs: n[8] / 100, ink: n[9] / 100, speed: n[10] / 100, hue: n[11] / 100, geo: (n[12] ?? 0) / 100,
   });
 }

@@ -37,7 +37,7 @@ for (const [i, p] of PALETTES.entries()) {
 }
 
 type SliderKey = Exclude<keyof typeof RANGES, 'seed'>;
-const SLIDERS: SliderKey[] = ['folds', 'warp', 'zoom', 'swirl', 'bands', 'orbs', 'ink', 'hue', 'speed'];
+const SLIDERS: SliderKey[] = ['geo', 'folds', 'warp', 'zoom', 'swirl', 'bands', 'orbs', 'ink', 'hue', 'speed'];
 const sliderEls = new Map<SliderKey, { input: HTMLInputElement; out: HTMLOutputElement; field: HTMLElement }>();
 const sliderHost = $<HTMLElement>('sliders');
 
