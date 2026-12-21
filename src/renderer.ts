@@ -38,6 +38,12 @@ export class Renderer {
   private cur: State;
   private tgt: State;
   private quad: boolean;
+  private last_p: Params;
+  // Crossfade: the old pattern stays on screen and the new one fades in over it.
+  private prev: State | null = null;
+  private prevQuad = true;
+  private fade = 1;
+  private static FADE_SECONDS = 1.6;
   private time = 0;
   private last = 0;
   private scale = 1;
@@ -53,6 +59,7 @@ export class Renderer {
     this.cur = stateFrom(initial);
     this.tgt = stateFrom(initial);
     this.quad = initial.quad;
+    this.last_p = initial;
     this.time = (initial.seed % 1000) * 0.37;
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -83,13 +90,29 @@ export class Renderer {
     return p;
   }
 
-  /** Set new seed values. instant=true skips the morph. */
+  /**
+   * Set new seed values. A new seed, palette, mirror style or fold count crossfades from the
+   * old pattern to the new one, because morphing noise offsets shows rapid incoherent shapes.
+   * Other slider changes morph smoothly. instant=true jumps straight to the new pattern.
+   */
   set(p: Params, instant = false) {
-    this.tgt = stateFrom(p);
-    // Folds and mirror style are structural: snap them so no seam shows mid-morph.
-    this.cur.folds = p.folds;
-    this.quad = p.quad;
-    if (instant) this.cur = stateFrom(p);
+    const old = this.last_p;
+    this.last_p = p;
+    const next = stateFrom(p);
+    if (instant) {
+      this.cur = next; this.tgt = stateFrom(p); this.quad = p.quad; this.prev = null; this.fade = 1;
+      return;
+    }
+    const structural = p.seed !== old.seed || p.palette !== old.palette || p.quad !== old.quad || (!p.quad && p.folds !== old.folds);
+    if (structural) {
+      // If a fade is less than half done, keep the old pattern underneath and swap only the incoming one.
+      if (!this.prev || this.fade >= 0.5) { this.prev = this.cur; this.prevQuad = this.quad; this.fade = 0; }
+      this.cur = next;
+      this.tgt = stateFrom(p);
+      this.quad = p.quad;
+      return;
+    }
+    this.tgt = next;
   }
 
   private resize() {
@@ -115,13 +138,33 @@ export class Renderer {
     this.adapt(dt);
     ease(this.cur, this.tgt, 1 - Math.exp(-dt * 3));
     if (!this.paused) this.time += dt * this.cur.speed;
+    if (this.prev) {
+      this.fade += dt / Renderer.FADE_SECONDS;
+      if (this.fade >= 1) { this.fade = 1; this.prev = null; }
+    }
     this.draw();
   }
 
   draw() {
     this.resize();
-    this.render(this.cur, this.quad, this.time, this.canvas.width, this.canvas.height);
+    const gl = this.gl;
+    const w = this.canvas.width, h = this.canvas.height;
+    if (this.prev) {
+      const f = this.fade;
+      const a = f * f * (3 - 2 * f); // smoothstep
+      this.render(this.prev, this.prevQuad, this.time, w, h);
+      gl.enable(gl.BLEND);
+      gl.blendColor(0, 0, 0, a);
+      gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+      this.render(this.cur, this.quad, this.time, w, h);
+      gl.disable(gl.BLEND);
+    } else {
+      this.render(this.cur, this.quad, this.time, w, h);
+    }
   }
+
+  /** For tests: show a crossfade at a given progress (0..1). */
+  setFade(f: number) { this.fade = f; }
 
   private render(c: State, quad: boolean, time: number, w: number, h: number) {
     const gl = this.gl;

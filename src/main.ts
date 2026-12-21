@@ -168,6 +168,11 @@ window.addEventListener('hashchange', () => {
 // Test hook for automated stills (no effect in normal use)
 (window as unknown as { __psy: unknown }).__psy = {
   set: (p: Partial<Params>) => apply(p, true),
+  fade: (a: string, b: string, f: number, t: number) => {
+    const pa = decode(a), pb = decode(b);
+    if (!pa || !pb) return false;
+    apply(pa, true); apply(pb); renderer.setFade(f); renderer.setTime(t); renderer.draw(); return true;
+  },
   random: () => { randomize(); return encode(params); },
   load: (code: string) => { const p = decode(code); if (p) apply(p, true); return !!p; },
   snap: (t: number) => { renderer.set(params, true); renderer.setTime(t); renderer.draw(); },
