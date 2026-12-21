@@ -66,14 +66,6 @@ float fbm(vec2 p) {
 
 mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 
-vec3 rgb2hsv(vec3 c) {
-  vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
-  vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
-  vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
-  float d = q.x - min(q.w, q.y);
-  return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + 1e-10)), d / (q.x + 1e-10), q.x);
-}
-
 vec3 hsv2rgb(vec3 c) {
   vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
   return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
@@ -117,47 +109,61 @@ void main() {
 
   p *= uZoom;
 
-  // Domain warping (Inigo Quilez style), each layer drifting at its own speed
+  // Weights of the three fields. smoothstep gives exact 0 and 1 at its ends, so a field whose
+  // weight is 0 is skipped below with no visible change. The branches depend only on a uniform,
+  // so every pixel takes the same path, which is cheap even on weak GPUs.
+  float wk = 1.0 - smoothstep(0.0, 0.6, uGeo); // how much noise still bends the shapes
+  float gLo = smoothstep(0.0, 0.5, uGeo);
+  float gHi = smoothstep(0.5, 1.0, uGeo);
+
+  // Domain warping (Inigo Quilez style), each layer drifting at its own speed.
+  // q is always needed (colour, orbs, dots); s and vD only while the diffuse look still shows.
   vec2 q = vec2(
     fbm(p + uSeed.xy + vec2(0.0, t * 0.07)),
     fbm(p + uSeed.zw + vec2(t * -0.05, 1.3))
   );
-  vec2 s = vec2(
-    fbm(p + uWarp * 2.2 * q + vec2(1.7, 9.2) + t * 0.09),
-    fbm(p + uWarp * 2.2 * q + vec2(8.3, 2.8) - t * 0.08)
-  );
-  float vD = fbm(p + uWarp * 2.6 * s - t * 0.03);
+  vec2 s = vec2(0.5);
+  float vD = 0.5;
+  if (wk > 0.0 || gLo < 1.0) {
+    s = vec2(
+      fbm(p + uWarp * 2.2 * q + vec2(1.7, 9.2) + t * 0.09),
+      fbm(p + uWarp * 2.2 * q + vec2(8.3, 2.8) - t * 0.08)
+    );
+    vD = fbm(p + uWarp * 2.6 * s - t * 0.03);
+  }
 
   // Seed-driven phases and frequencies for the curvy and geometric fields
   float ph1 = fract(uSeed.x * 0.173) * TAU;
   float ph2 = fract(uSeed.y * 0.137) * TAU;
-  float wk = 1.0 - smoothstep(0.0, 0.6, uGeo); // how much noise still bends the shapes
 
   // Medium geometricity: smooth sinusoidal curves
-  vec2 ps = p + 0.6 * wk * (q - 0.5);
-  float fA = 2.2 + 1.4 * fract(uSeed.z * 0.11);
-  float fB = 1.8 + 1.4 * fract(uSeed.w * 0.19);
-  float vS = 0.5 + 0.17 * (
-      sin(ps.x * fA + 1.6 * sin(ps.y * fB + t * 0.35 + ph1))
-    + sin(ps.y * fA * 0.9 + 1.6 * sin(ps.x * fB * 1.1 - t * 0.3 + ph2))
-    + sin(length(ps) * fA * 1.3 - t * 0.4 + ph1));
+  float vS = 0.5;
+  if (gLo > 0.0 && gHi < 1.0) {
+    vec2 ps = p + 0.6 * wk * (q - 0.5);
+    float fA = 2.2 + 1.4 * fract(uSeed.z * 0.11);
+    float fB = 1.8 + 1.4 * fract(uSeed.w * 0.19);
+    vS = 0.5 + 0.17 * (
+        sin(ps.x * fA + 1.6 * sin(ps.y * fB + t * 0.35 + ph1))
+      + sin(ps.y * fA * 0.9 + 1.6 * sin(ps.x * fB * 1.1 - t * 0.3 + ph2))
+      + sin(length(ps) * fA * 1.3 - t * 0.4 + ph1));
+  }
 
   // High geometricity: folded space (kaleidoscopic IFS) cut by straight lines in three
   // directions 120 degrees apart, which gives sharp triangular facets
-  vec2 k = p * 1.1;
-  float ka = 0.5 + 0.4 * fract(uSeed.z * 0.07);
-  for (int i = 0; i < 4; i++) {
-    float fi = float(i);
-    k = abs(k) - vec2(0.45 + 0.15 * sin(ph1 + fi), 0.3 + 0.1 * cos(ph2 + fi) + 0.05 * sin(t * 0.15));
-    k = rot(ka + 0.04 * sin(t * 0.1 + fi)) * k;
+  float vG = 0.5;
+  if (gHi > 0.0) {
+    vec2 k = p * 1.1;
+    float ka = 0.5 + 0.4 * fract(uSeed.z * 0.07);
+    for (int i = 0; i < 4; i++) {
+      float fi = float(i);
+      k = abs(k) - vec2(0.45 + 0.15 * sin(ph1 + fi), 0.3 + 0.1 * cos(ph2 + fi) + 0.05 * sin(t * 0.15));
+      k = rot(ka + 0.04 * sin(t * 0.1 + fi)) * k;
+    }
+    float gf = 1.6 + 0.8 * fract(uSeed.w * 0.07);
+    vG = (tri1(k.x * gf + t * 0.04)
+        + tri1(dot(k, vec2(-0.5, 0.8660254)) * gf - t * 0.03)
+        + tri1(dot(k, vec2(-0.5, -0.8660254)) * gf)) / 3.0;
   }
-  float gf = 1.6 + 0.8 * fract(uSeed.w * 0.07);
-  float vG = (tri1(k.x * gf + t * 0.04)
-            + tri1(dot(k, vec2(-0.5, 0.8660254)) * gf - t * 0.03)
-            + tri1(dot(k, vec2(-0.5, -0.8660254)) * gf)) / 3.0;
-
-  float gLo = smoothstep(0.0, 0.5, uGeo);
-  float gHi = smoothstep(0.5, 1.0, uGeo);
   float v = mix(mix(vD, vS, gLo), vG, gHi);
   // The curvy and geometric fields spread wider than the noise, so damp them for the dark-gap mask
   float vm = mix(v, 0.5 + (v - 0.5) * 0.55, gLo);
@@ -187,31 +193,36 @@ void main() {
 
   // Deep background in the low parts of the field, like the dark navy gaps in the refs
   float bgMask = smoothstep(0.43, 0.37, vm + 0.03 * sin(t * 0.3));
-  vec3 bg = uBg * (0.6 + 0.8 * fbm(p * 3.0 + t * 0.05));
-  // Tiny stippled dots scattered in the dark areas
-  vec2 dg = p * 14.0 + q * 3.0;
-  vec2 dl = fract(dg) - 0.5;
-  float dh = hash12(floor(dg) + uOrbSeed);
-  float spk = smoothstep(0.12, 0.06, length(dl)) * step(0.62, dh);
-  bg += pal(dh * 5.0) * spk * 1.2;
-  // Glowing rim where colour meets the dark
-  float rimBg = smoothstep(0.37, 0.43, vm) * smoothstep(0.49, 0.43, vm);
-  col = mix(col, bg, bgMask);
-  col += pal(ci + 0.25) * 0.35 * rimBg * bgMask;
+  // Only the dark gaps (about a fifth of the screen) pay for the background noise and dots.
+  if (bgMask > 0.0) {
+    vec3 bg = uBg * (0.6 + 0.8 * fbm(p * 3.0 + t * 0.05));
+    // Tiny stippled dots scattered in the dark areas
+    vec2 dg = p * 14.0 + q * 3.0;
+    vec2 dl = fract(dg) - 0.5;
+    float dh = hash12(floor(dg) + uOrbSeed);
+    float spk = smoothstep(0.12, 0.06, length(dl)) * step(0.62, dh);
+    bg += pal(dh * 5.0) * spk * 1.2;
+    // Glowing rim where colour meets the dark
+    float rimBg = smoothstep(0.37, 0.43, vm) * smoothstep(0.49, 0.43, vm);
+    col = mix(col, bg, bgMask);
+    col += pal(ci + 0.25) * 0.35 * rimBg * bgMask;
+  }
 
   // Orbs and eyes on a warped grid
   if (uOrbs > 0.01) {
-    float k = 4.8;
-    vec2 gp = p * k + q * 1.5 + vec2(uOrbSeed, uOrbSeed * 0.7);
+    vec2 gp = p * 4.8 + q * 1.5 + vec2(uOrbSeed, uOrbSeed * 0.7);
     vec2 cell = floor(gp);
     vec2 lp = fract(gp) - 0.5;
     float h = hash12(cell + uOrbSeed);
     if (h < uOrbs * 0.7) {
       float h2 = hash12(cell * 1.7 + 3.1);
-      vec2 off = (vec2(hash12(cell + 7.0), hash12(cell + 13.0)) - 0.5) * 0.4;
+      // Each orb and its shadow (1.6 radii) must stay inside its own cell (half-width 0.5), or the
+      // cell edge cuts them off in a straight line. Big orbs sit near the centre, small ones roam.
+      float radMax = 0.09 + 0.18 * h2 * h2;               // at most 0.27
+      float room = max(0.0, 0.45 - 1.6 * radMax);          // 0.45 leaves room for the 0.05 wobble
+      vec2 off = (vec2(hash12(cell + 7.0), hash12(cell + 13.0)) - 0.5) * 2.0 * room;
       off += 0.05 * vec2(sin(t * 0.8 + h * 20.0), cos(t * 0.7 + h2 * 20.0));
-      float rad = 0.09 + 0.2 * h2 * h2;
-      rad *= 0.92 + 0.08 * sin(t * 1.3 + h * 30.0);
+      float rad = radMax * (0.92 + 0.08 * sin(t * 1.3 + h * 30.0));
       vec2 dv = (lp - off) / rad;
       float d = length(dv);
       float disc = smoothstep(1.0, 0.9, d);
@@ -244,4 +255,13 @@ void main() {
 
   gl_FragColor = vec4(col, 1.0);
 }
+`;
+
+// Fades the still of the previous pattern out over the new one during a crossfade.
+export const BLIT_FRAG = /* glsl */ `
+precision mediump float;
+uniform sampler2D uTex;
+uniform vec2 uRes;
+uniform float uAlpha;
+void main() { gl_FragColor = vec4(texture2D(uTex, gl_FragCoord.xy / uRes).rgb, uAlpha); }
 `;

@@ -72,7 +72,8 @@ export const DEFAULTS: Params = {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const round = (v: number, step: number) => Math.round(v / step) * step;
+// Divide by 1/step rather than multiply by step, so 0.7 comes back as 0.7 and not 0.7000000000000001.
+const round = (v: number, step: number) => Math.round(v / step) / Math.round(1 / step);
 
 /** mulberry32: small fast deterministic PRNG */
 export function rng(seed: number): () => number {
@@ -128,18 +129,32 @@ export function sanitize(p: Partial<Params>): Params {
   return out;
 }
 
-// Share code, e.g. "4207-0-q-8-90-160-60-6-45-60-70-0-50" kept short and human-readable.
+// Share code, e.g. "v2-4207-0-q-8-90-160-60-6-45-60-70-0-50", kept short and human-readable.
+// The "v2" prefix marks this layout, so a future change to the format can still read today's codes.
+// Older codes without a prefix keep loading: 13 parts (with geometricity) load exactly, and
+// 12-part codes from before geometricity load with geometricity 0. Their palette slot is kept,
+// though the colours in each slot were changed to the cool range since those codes were made.
+export const CODE_VERSION = 'v2';
+
 export function encode(p: Params): string {
   const pct = (v: number) => Math.round(v * 100);
-  return [p.seed, p.palette, p.quad ? 'q' : 'k', p.folds, pct(p.warp), pct(p.zoom), pct(p.swirl), p.bands, pct(p.orbs), pct(p.ink), pct(p.speed), pct(p.hue), pct(p.geo)].join('-');
+  return [CODE_VERSION, p.seed, p.palette, p.quad ? 'q' : 'k', p.folds, pct(p.warp), pct(p.zoom), pct(p.swirl), p.bands, pct(p.orbs), pct(p.ink), pct(p.speed), pct(p.hue), pct(p.geo)].join('-');
 }
 
 export function decode(code: string): Params | null {
-  const parts = code.trim().replace(/^#/, '').split('-');
-  if (parts.length !== 12 && parts.length !== 13) return null; // 12 = codes made before geometricity
-  const n = parts.map((x) => Number(x));
+  let parts = code.trim().replace(/^#/, '').toLowerCase().split('-');
+  if (parts[0] === CODE_VERSION) {
+    parts = parts.slice(1);
+    if (parts.length !== 13) return null;
+  } else if (/^v\d+$/.test(parts[0])) {
+    return null; // a newer format than this version understands
+  } else if (parts.length !== 12 && parts.length !== 13) {
+    return null; // 12 = codes made before geometricity
+  }
   if (parts[2] !== 'q' && parts[2] !== 'k') return null;
-  if (n.some((x, i) => i !== 2 && !Number.isFinite(x))) return null;
+  // Every other part must be a plain whole number: no empty parts, signs, decimals or exponents.
+  if (parts.some((x, i) => i !== 2 && !/^\d{1,7}$/.test(x))) return null;
+  const n = parts.map((x) => Number(x));
   return sanitize({
     seed: n[0], palette: n[1], quad: parts[2] === 'q', folds: n[3],
     warp: n[4] / 100, zoom: n[5] / 100, swirl: n[6] / 100, bands: n[7],

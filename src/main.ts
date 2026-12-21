@@ -72,7 +72,17 @@ function syncUI() {
   const code = encode(params);
   if (document.activeElement !== codeInput) codeInput.value = code;
   codeBadge.textContent = `#${params.seed}`;
-  history.replaceState(null, '', `#${code}`);
+  scheduleUrlUpdate(code);
+}
+
+// Dragging a slider fires many input events, and Safari throws once a page calls replaceState more
+// than 100 times in 30 seconds. So the address bar follows the code a moment after changes settle.
+let urlTimer = 0;
+function scheduleUrlUpdate(code: string) {
+  clearTimeout(urlTimer);
+  urlTimer = window.setTimeout(() => {
+    try { history.replaceState(null, '', `#${code}`); } catch { /* the code is still shown in the seed screen */ }
+  }, 300);
 }
 
 function apply(next: Partial<Params>, instant = false) {
@@ -119,6 +129,8 @@ $('reset').addEventListener('click', () => apply(DEFAULTS));
 function setPanel(open: boolean) {
   panel.classList.toggle('open', open);
   panel.setAttribute('aria-hidden', String(!open));
+  // inert keeps the closed, off-screen panel out of the Tab order and away from screen readers.
+  panel.inert = !open;
   if (open && matchMedia('(pointer: fine)').matches) seedNum.focus({ preventScroll: true });
 }
 
@@ -150,7 +162,8 @@ if (framed) $('save').hidden = true;
 
 window.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement;
-  if (t.matches('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+  // e.repeat: holding a key down must not fire Randomize (and its quality checks) dozens of times.
+  if (t.matches('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
   const k = e.key.toLowerCase();
   if (k === 'r') randomize();
   else if (k === ' ') { e.preventDefault(); togglePause(); }
@@ -165,8 +178,8 @@ window.addEventListener('hashchange', () => {
   if (p && encode(p) !== encode(params)) apply(p);
 });
 
-// Test hook for automated stills (no effect in normal use)
-(window as unknown as { __psy: unknown }).__psy = {
+// Test hook for automated stills and checks. Only added when the page is opened with ?test.
+if (new URLSearchParams(location.search).has('test')) (window as unknown as { __psy: unknown }).__psy = {
   set: (p: Partial<Params>) => apply(p, true),
   fade: (a: string, b: string, f: number, t: number) => {
     const pa = decode(a), pb = decode(b);
@@ -177,6 +190,7 @@ window.addEventListener('hashchange', () => {
   load: (code: string) => { const p = decode(code); if (p) apply(p, true); return !!p; },
   snap: (t: number) => { renderer.set(params, true); renderer.setTime(t); renderer.draw(); },
   pause: () => { if (!renderer.paused) togglePause(); },
+  scale: () => renderer.resolutionScale,
 };
 
 syncUI();
