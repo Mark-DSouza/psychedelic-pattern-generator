@@ -66,3 +66,29 @@ test('on a phone the seed screen opens as a bottom sheet', async ({ page }) => {
     return [box.width, Math.round(box.y + box.height)];
   }).toEqual([390, 760]);
 });
+
+test('Space and Enter press a control reached with the keyboard, and do not pause', async ({ page }) => {
+  const problems = await openApp(page, CODE);
+  await page.keyboard.press('s');
+  await expect(page.locator('#seedNum')).toBeFocused();
+  // Seed, new seed, palette, then the two mirror style buttons.
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
+  const radial = page.getByRole('radio', { name: 'Kaleidoscope' });
+  await expect(radial).toBeFocused();
+  await page.keyboard.press(' ');
+  await expect(radial).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('radio', { name: 'Quad mirror' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible(); // still playing
+  expect(problems).toEqual([]);
+});
+
+test('Space still pauses after a button was clicked with the mouse', async ({ page }) => {
+  await openApp(page, CODE);
+  await page.getByRole('button', { name: 'Randomize' }).click();
+  const code = await page.evaluate(() => window.__psy.code());
+  await page.keyboard.press(' ');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  expect(await page.evaluate(() => window.__psy.code())).toBe(code); // and did not randomize again
+});

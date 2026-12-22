@@ -11,16 +11,20 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,                       // SwiftShader uses every CPU core; parallel pages slow each other
   forbidOnly: !!process.env.CI,
+  // On CI a failed test runs once more, so the report shows whether it is flaky, but a test that
+  // only passes on its retry still fails the job.
   retries: process.env.CI ? 1 : 0,
+  failOnFlakyTests: !!process.env.CI,
   timeout: 60_000,
   reporter: process.env.CI ? [['github'], ['list'], ['html', { open: 'never' }]] : [['list']],
   snapshotPathTemplate: '{testDir}/visual/__screenshots__/{arg}{ext}',
   expect: {
-    // Pattern stills: a pixel counts as changed past about 4 levels of brightness, and up to 1% of
-    // pixels may change (SwiftShader can round differently on another CPU). Shifting one palette's
-    // hue range by 6 degrees changes about 16% of pixels, so real changes fail clearly.
+    // Pattern stills: a pixel counts as changed past about 4 levels of brightness, and up to 0.2% of
+    // pixels (200 of a 400x250 still) may change. SwiftShader has given identical pixels on every
+    // machine tried so far, so this only leaves room for rare rounding. A one-pixel seam along both
+    // mirror lines changes about 0.65%, and a 6 degree palette hue shift about 16%, so both fail.
     // Interface screenshots allow a little more per pixel for text antialiasing.
-    toMatchSnapshot: { threshold: 0.02, maxDiffPixelRatio: 0.01 },
+    toMatchSnapshot: { threshold: 0.02, maxDiffPixelRatio: 0.002 },
     toHaveScreenshot: { threshold: 0.1, maxDiffPixelRatio: 0.01, animations: 'disabled', caret: 'hide' },
   },
   use: {

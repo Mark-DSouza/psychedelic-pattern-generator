@@ -13,11 +13,11 @@ export interface Psy {
   fadeStill(a: string, b: string, f: number, t: number): string | null;
   fixResolution(): void;
 }
-declare global { interface Window { __psy: Psy; __draws: number; __frameDiffs: number[]; __stopDiffs?: () => void } }
+declare global { interface Window { __psy: Psy; __draws: number; __fullDraws: number; __frameDiffs: number[]; __stopDiffs?: () => void; __lastFrame?: number[] } }
 
 /**
- * Opens the app with the ?test hook, counting WebGL draw calls and failing the test on any
- * page error or console error.
+ * Opens the app with the ?test hook, counting WebGL draw calls (all of them, and those that cover
+ * more than the 48x48 Randomize test render) and failing the test on any page error or console error.
  */
 export async function openApp(page: Page, hash = '', query = '?test') {
   const problems: string[] = [];
@@ -25,8 +25,16 @@ export async function openApp(page: Page, hash = '', query = '?test') {
   page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
   await page.addInitScript(() => {
     window.__draws = 0;
+    window.__fullDraws = 0;
+    let width = 0;
+    const origViewport = WebGLRenderingContext.prototype.viewport;
+    WebGLRenderingContext.prototype.viewport = function (...args) { width = args[2]; return origViewport.apply(this, args); };
     const orig = WebGLRenderingContext.prototype.drawArrays;
-    WebGLRenderingContext.prototype.drawArrays = function (...args) { window.__draws++; return orig.apply(this, args); };
+    WebGLRenderingContext.prototype.drawArrays = function (...args) {
+      window.__draws++;
+      if (width > 48) window.__fullDraws++;
+      return orig.apply(this, args);
+    };
   });
   await page.goto(`/${query}${hash ? `#${hash}` : ''}`);
   if (query.includes('test')) await page.waitForFunction(() => !!window.__psy);
@@ -98,4 +106,45 @@ export async function startFrameDiffs(page: Page) {
 
 export async function stopFrameDiffs(page: Page): Promise<number[]> {
   return page.evaluate(() => { window.__stopDiffs?.(); return window.__frameDiffs; });
+}
+
+/**
+ * Keeps a 32x20 copy of the last frame the app drew in window.__lastFrame, read right after each
+ * frame that drew something (the canvas is only readable then).
+ */
+export async function trackLastFrame(page: Page) {
+  await page.evaluate(() => {
+    const canvas = document.getElementById('stage') as HTMLCanvasElement;
+    const c = document.createElement('canvas');
+    c.width = 32; c.height = 20;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    let seen = window.__draws;
+    const tick = () => {
+      if (window.__draws !== seen) {
+        seen = window.__draws;
+        ctx.drawImage(canvas, 0, 0, c.width, c.height);
+        window.__lastFrame = Array.from(ctx.getImageData(0, 0, c.width, c.height).data);
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+/** Mean absolute difference (0..255) between two frames kept by trackLastFrame. */
+export function frameDiff(a: number[], b: number[]) {
+  let d = 0;
+  for (let i = 0; i < a.length; i += 4) d += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+  return d / (a.length / 4) / 3;
+}
+
+/** Waits until the app has stopped drawing (as it does when paused and settled). */
+export async function waitForStill(page: Page) {
+  let last = -1;
+  await expect.poll(async () => {
+    const now = await page.evaluate(() => window.__draws);
+    const still = now === last;
+    last = now;
+    return still;
+  }, { intervals: [400], timeout: 15_000 }).toBe(true);
 }

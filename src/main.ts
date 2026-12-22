@@ -160,11 +160,21 @@ let framed = true;
 try { framed = window.self !== window.top; } catch { /* cross-origin parent */ }
 if (framed) $('save').hidden = true;
 
+// Whether the element that has focus got it from a click or tap rather than from the keyboard.
+let lastPointerDown = -Infinity;
+let focusFromPointer = false;
+window.addEventListener('pointerdown', () => { lastPointerDown = performance.now(); }, true);
+window.addEventListener('focusin', () => { focusFromPointer = performance.now() - lastPointerDown < 1000; }, true);
+
 window.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement;
   // e.repeat: holding a key down must not fire Randomize (and its quality checks) dozens of times.
   if (t.matches('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
   const k = e.key.toLowerCase();
+  // Space and Enter press a button or link reached with the keyboard, so keyboard users can use
+  // every control. A button clicked with the mouse or a finger keeps focus too, and there Space
+  // still pauses, as it does everywhere else.
+  if ((k === ' ' || k === 'enter') && !focusFromPointer && t.closest('button, a[href], [role="button"], [role="radio"]')) return;
   if (k === 'r') randomize();
   else if (k === ' ') { e.preventDefault(); togglePause(); }
   else if (k === 's') setPanel(!panel.classList.contains('open'));

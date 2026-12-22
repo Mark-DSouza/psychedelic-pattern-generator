@@ -67,6 +67,9 @@ export class Renderer {
   private get scale() { return this.res.scale; }
   private set scale(v: number) { this.res.scale = v; }
   private dirty = true;         // something changed that a paused screen still has to show
+  private scratch = false;      // a Randomize test render is in the corner of the canvas
+  private lastSample = 0;       // when the draw time was last measured (ms)
+  private static SAMPLE_MS = 500;
   private lost = false;
   paused = false;
   /** False keeps the internal resolution at full size. Only tests turn this off, for repeatable pictures. */
@@ -165,13 +168,16 @@ export class Renderer {
     if (structural) {
       // Freeze exactly what the viewer sees now, even mid-fade, and fade that out over the new
       // pattern. Repeated presses therefore always start from the current picture, with no jump.
+      // The capture redraws the whole screen, which also covers any Randomize test render.
       if (!this.lost && this.captureScreen()) { this.fading = true; this.fade = 0; }
       this.cur = stateFrom(p);
       this.tgt = stateFrom(p);
       this.quad = p.quad;
-      return;
+    } else {
+      this.tgt = stateFrom(p);
     }
-    this.tgt = stateFrom(p);
+    // Never leave a test render in the corner of the screen, even for one frame.
+    if (this.scratch) this.draw();
   }
 
   /** Draws the current frame and copies it into the fade texture. */
@@ -211,13 +217,35 @@ export class Renderer {
       const [w, h] = this.targetSize();
       if (this.canvas.width === w && this.canvas.height === h) return;
     }
-    if (this.adaptive) this.res.update(dt, now);
-    this.draw();
+    // Now and then, time one frame on the GPU to choose the internal resolution.
+    if (this.adaptive && !this.fading && now - this.lastSample >= Renderer.SAMPLE_MS) {
+      this.lastSample = now;
+      this.res.update(this.timedDraw(), now);
+    } else {
+      this.draw();
+    }
     this.dirty = false;
+  }
+
+  /**
+   * Draws one frame and returns how long the GPU took, in seconds. Reading one pixel waits for
+   * the GPU to finish, so the time is the real drawing cost, whatever the screen's frame rate.
+   * The first read waits for frames still queued, so they are not counted.
+   */
+  private timedDraw(): number {
+    const gl = this.gl;
+    const px = new Uint8Array(4);
+    this.resize();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const t0 = performance.now();
+    this.draw();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return (performance.now() - t0) / 1000;
   }
 
   draw() {
     if (this.lost) return;
+    this.scratch = false;
     this.resize();
     const gl = this.gl;
     const w = this.canvas.width, h = this.canvas.height;
@@ -287,10 +315,11 @@ export class Renderer {
       frames.push(frameStats(px, N * N));
       if (rejects(frames[frames.length - 1])) break; // no need to render the second time step
     }
-    const total = candidateScore(frames);
-    // Always repaint, so the 48x48 test render never stays in the corner of the screen.
-    this.draw();
-    return total;
+    // The corner is repainted by the next set() or frame, so scoring several candidates in a
+    // row costs no full-screen draws in between.
+    this.scratch = true;
+    this.dirty = true;
+    return candidateScore(frames);
   }
 
   /** Renders one frame at full resolution and returns it as a PNG data URL. */

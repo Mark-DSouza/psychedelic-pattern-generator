@@ -45,3 +45,17 @@ test('Randomize crossfades calmly, even when pressed rapidly', async ({ page }) 
   expect(worst, `largest frame change ${worst.toFixed(1)} vs hard cut ${cut.toFixed(1)}`).toBeLessThan(cut * 0.6);
   expect(problems).toEqual([]);
 });
+
+test('a Randomize press draws the whole screen only once before the fade starts', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 200 });
+  await openApp(page, 'v2-4207-0-q-8-90-160-60-6-45-60-70-0-0');
+  await page.evaluate(() => { window.__psy.pause(); window.__psy.fixResolution(); });
+  await page.waitForTimeout(300);
+  const counts = await page.evaluate(() => {
+    const d0 = window.__draws, f0 = window.__fullDraws;
+    window.__psy.random();
+    return { testRenders: window.__draws - d0 - (window.__fullDraws - f0), full: window.__fullDraws - f0 };
+  });
+  expect(counts.testRenders).toBeGreaterThanOrEqual(1); // at least one 48x48 quality check
+  expect(counts.full).toBe(1);                          // only the still the fade starts from
+});

@@ -52,12 +52,16 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: End-to-end and visual tests
+        id: tests
         if: ${{ !inputs.update_snapshots }}
         run: npx playwright test
 
+      # Only after the tests themselves failed (or when asked). It reports to the log only, so the
+      # failing run's report, with each changed picture beside its baseline, is the one uploaded.
       - name: Render new visual baselines
-        if: ${{ inputs.update_snapshots || failure() }}
-        run: npx playwright test --project=visual --update-snapshots=all --retries=0 --output=test-results-baselines
+        id: baselines
+        if: ${{ !cancelled() && (inputs.update_snapshots || steps.tests.outcome == 'failure') }}
+        run: npx playwright test --project=visual --update-snapshots=all --retries=0 --reporter=list --output=test-results-baselines
 
       - name: Frame cost in the job summary
         if: ${{ always() }}
@@ -78,7 +82,7 @@ jobs:
           retention-days: 14
 
       - name: Upload visual baselines rendered on CI
-        if: ${{ inputs.update_snapshots || failure() }}
+        if: ${{ !cancelled() && steps.baselines.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: visual-baselines

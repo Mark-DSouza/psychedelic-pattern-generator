@@ -87,6 +87,28 @@ describe('keyboard shortcuts', () => {
   });
 });
 
+describe('keyboard on focused controls', () => {
+  it('leaves Space and Enter to a focused button, so they press it instead of pausing', () => {
+    const radio = $<HTMLButtonElement>('mirrorQuad');
+    radio.focus();
+    for (const key of [' ', 'Enter']) {
+      const e = press(key, {}, radio);
+      expect(e.defaultPrevented).toBe(false);
+      expect(r.paused).toBe(false);
+    }
+    radio.blur();
+  });
+
+  it('still takes letter shortcuts while a button has focus', () => {
+    r.scored = [];
+    const btn = $<HTMLButtonElement>('randomize');
+    btn.focus();
+    press('r', {}, btn);
+    expect(r.scored.length).toBe(1);
+    btn.blur();
+  });
+});
+
 describe('test hook', () => {
   type Hook = { load: (c: string) => boolean; code: () => string; random: () => string };
   const hook = () => (window as unknown as { __psy: Hook }).__psy;
