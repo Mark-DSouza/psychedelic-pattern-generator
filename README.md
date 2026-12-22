@@ -16,13 +16,19 @@ A browser app that draws a slowly moving, mirror-symmetric neon pattern in the s
 npm install
 npm run dev      # local dev server
 npm run build    # static build in dist/, works from any folder
+npm test         # unit and functional tests
+npm run test:all # type check, unit, functional, end-to-end and visual tests
 ```
+
+See [tests/README.md](tests/README.md) for what each test suite covers and how to update the visual baselines.
 
 ## How it works
 
 - `src/shader.ts`: the pattern. Mirror or kaleidoscope fold, an animated radial twist, three layers of domain-warped noise, colour bands from cosine palettes built in HSV within a cool blue, green and purple range, with hue, saturation and brightness cycling at different rates for many distinct colours with ink outlines and airbrush shading, dark gaps with stippled dots, and shaded orbs and eyes.
 - `src/params.ts`: the seed values, their ranges, palettes, the random "sweet spot" ranges and the seed code format.
-- `src/renderer.ts`: WebGL setup and recovery after a lost GPU context, smooth morphing between settings, crossfades from a still of the screen, adaptive resolution for weak GPUs, the low-resolution quality check, and PNG export. While paused it draws nothing.
+- `src/renderer.ts`: WebGL setup and recovery after a lost GPU context, smooth morphing between settings, crossfades from a still of the screen, the low-resolution quality check, and PNG export. While paused it draws nothing.
+- `src/quality.ts`: how the quality check scores a test render (dark share, saturation, number of hues).
+- `src/resolution.ts`: adaptive resolution for weak GPUs.
 - `src/main.ts`: the main screen and the seed screen.
 
 `cook/` holds the brief and round log from building it with the cook skill.

@@ -191,6 +191,17 @@ if (new URLSearchParams(location.search).has('test')) (window as unknown as { __
   snap: (t: number) => { renderer.set(params, true); renderer.setTime(t); renderer.draw(); },
   pause: () => { if (!renderer.paused) togglePause(); },
   scale: () => renderer.resolutionScale,
+  // For visual tests: a full-resolution PNG (data URL) of the current settings at animation time t.
+  fixResolution: () => renderer.fixResolution(),
+  still: (t: number) => { renderer.set(params, true); renderer.setTime(t); return renderer.snapshot(); },
+  // For visual tests: a full-resolution PNG of a crossfade from code a to code b at progress f.
+  fadeStill: (a: string, b: string, f: number, t: number) => {
+    const pa = decode(a), pb = decode(b);
+    if (!pa || !pb) return null;
+    apply(pa, true); renderer.setTime(t); apply(pb); renderer.setFade(f); renderer.setTime(t); return renderer.snapshot();
+  },
+  score: (code: string) => { const p = decode(code); return p ? renderer.score(p) : null; },
+  code: () => encode(params),
 };
 
 syncUI();

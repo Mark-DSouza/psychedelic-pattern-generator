@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      update_snapshots:
+        description: Render new visual baselines on CI and upload them as an artifact (nothing is committed)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Build and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Build
+        run: npx vite build
+      - name: Unit and functional tests
+        run: npm test
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end and visual tests
+        if: ${{ !inputs.update_snapshots }}
+        run: npx playwright test
+
+      - name: Render new visual baselines
+        if: ${{ inputs.update_snapshots || failure() }}
+        run: npx playwright test --project=visual --update-snapshots=all --retries=0 --output=test-results-baselines
+
+      - name: Frame cost in the job summary
+        if: ${{ always() }}
+        run: |
+          if [ -f test-results/perf.json ]; then
+            echo '### Frame cost (median ms per 640x400 frame, SwiftShader)' >> "$GITHUB_STEP_SUMMARY"
+            node -e "const r=require('./test-results/perf.json').medianMsPerFrame;for(const[k,v]of Object.entries(r))console.log('- '+k+': '+v+' ms')" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the test report and diff images
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+      - name: Upload visual baselines rendered on CI
+        if: ${{ inputs.update_snapshots || failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-baselines
+          path: tests/visual/__screenshots__/
+          retention-days: 14

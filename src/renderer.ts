@@ -1,14 +1,16 @@
 import { BLIT_FRAG, FRAG, VERT } from './shader';
 import { PALETTES, seedOffsets, type Params } from './params';
+import { candidateScore, frameStats, rejects, type FrameStats } from './quality';
+import { AdaptiveResolution } from './resolution';
 
 // Every numeric uniform eases toward its target, so changing a seed value morphs the pattern instead of cutting.
-interface State {
+export interface State {
   seed: number[]; orb: number; folds: number; geo: number; warp: number; zoom: number; swirl: number;
   bands: number; orbs: number; ink: number; hue: number; speed: number;
   palA: number[]; palB: number[]; palC: number[]; palD: number[]; bg: number[];
 }
 
-function stateFrom(p: Params): State {
+export function stateFrom(p: Params): State {
   const pal = PALETTES[p.palette];
   const so = seedOffsets(p.seed);
   return {
@@ -20,7 +22,7 @@ function stateFrom(p: Params): State {
 }
 
 /** Moves cur toward tgt. Returns true while anything is still visibly moving. */
-function ease(cur: State, tgt: State, k: number): boolean {
+export function ease(cur: State, tgt: State, k: number): boolean {
   let moving = false;
   for (const key of Object.keys(cur) as (keyof State)[]) {
     const c = cur[key];
@@ -43,11 +45,6 @@ function ease(cur: State, tgt: State, k: number): boolean {
 
 const UNIFORMS = ['uRes', 'uTime', 'uSeed', 'uOrbSeed', 'uFolds', 'uGeo', 'uQuad', 'uWarp', 'uZoom', 'uSwirl', 'uBands', 'uOrbs', 'uInk', 'uHue', 'uPalA', 'uPalB', 'uPalC', 'uPalD', 'uBg'] as const;
 
-// Adaptive resolution. Frame times are smoothed, so one hitch (a Randomize check, a tab switch) changes nothing.
-const SLOW_FRAME = 0.024;   // smoothed frame time above this (under ~42 fps) lowers the resolution
-const FAST_FRAME = 0.0185;  // below this (a steady 60 Hz or better) counts as headroom
-const MIN_SCALE = 0.5;
-
 export class Renderer {
   private gl: WebGLRenderingContext;
   private prog!: WebGLProgram;
@@ -66,15 +63,14 @@ export class Renderer {
   private static FADE_SECONDS = 1.6;
   private time = 0;
   private last = 0;
-  private scale = 1;
-  private avgDt = 1 / 60;
-  private warmup = 30;          // frames ignored while shaders compile and the page settles
-  private goodFrames = 0;
-  private raiseAfter = 180;     // good frames needed before raising the resolution; doubles if a raise fails
-  private lastRaise = -Infinity;
+  private res = new AdaptiveResolution();
+  private get scale() { return this.res.scale; }
+  private set scale(v: number) { this.res.scale = v; }
   private dirty = true;         // something changed that a paused screen still has to show
   private lost = false;
   paused = false;
+  /** False keeps the internal resolution at full size. Only tests turn this off, for repeatable pictures. */
+  adaptive = true;
 
   constructor(private canvas: HTMLCanvasElement, initial: Params) {
     // No preserveDrawingBuffer: every read of the canvas (PNG export, quality check, fade still)
@@ -200,31 +196,6 @@ export class Renderer {
     }
   }
 
-  /** Lowers internal resolution on slow GPUs and raises it again when there is headroom. */
-  private adapt(dt: number, now: number) {
-    if (this.warmup > 0) { this.warmup--; return; }
-    this.avgDt += (dt - this.avgDt) * 0.05;
-    if (this.avgDt > SLOW_FRAME && this.scale > MIN_SCALE) {
-      // A drop soon after a raise means the raise was too much: wait longer before the next try.
-      if (now - this.lastRaise < 8000) this.raiseAfter = Math.min(this.raiseAfter * 2, 1800);
-      this.scale = Math.max(MIN_SCALE, Math.round((this.scale - 0.15) * 100) / 100);
-      this.avgDt = 1 / 60;
-      this.goodFrames = 0;
-      this.warmup = 20;
-      return;
-    }
-    if (this.avgDt < FAST_FRAME) {
-      if (++this.goodFrames > this.raiseAfter && this.scale < 1) {
-        this.scale = Math.min(1, Math.round((this.scale + 0.1) * 100) / 100);
-        this.lastRaise = now;
-        this.goodFrames = 0;
-        this.warmup = 20;
-      }
-    } else {
-      this.goodFrames = 0;
-    }
-  }
-
   frame(now: number) {
     const dt = this.last ? Math.min((now - this.last) / 1000, 0.1) : 0.016;
     this.last = now;
@@ -240,7 +211,7 @@ export class Renderer {
       const [w, h] = this.targetSize();
       if (this.canvas.width === w && this.canvas.height === h) return;
     }
-    this.adapt(dt, now);
+    if (this.adaptive) this.res.update(dt, now);
     this.draw();
     this.dirty = false;
   }
@@ -309,35 +280,14 @@ export class Renderer {
     const gl = this.gl;
     const st = stateFrom(p);
     const px = new Uint8Array(N * N * 4);
-    let total = 0;
+    const frames: FrameStats[] = [];
     for (const t of [3, 17]) {
       this.render(st, p.quad, t, N, N);
       gl.readPixels(0, 0, N, N, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      let dark = 0, sat = 0, bright = 0;
-      const bins = new Array(12).fill(0);
-      for (let i = 0; i < px.length; i += 4) {
-        const r = px[i] / 255, g = px[i + 1] / 255, b = px[i + 2] / 255;
-        const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-        const l = 0.299 * r + 0.587 * g + 0.114 * b;
-        if (l < 0.12) { dark++; continue; }
-        if (l > 0.85 && mx - mn < 0.2) bright++;
-        const s = mx > 0 ? (mx - mn) / mx : 0;
-        sat += s;
-        if (s > 0.35) {
-          let hh = 0;
-          const d = mx - mn;
-          if (mx === r) hh = ((g - b) / d) % 6; else if (mx === g) hh = (b - r) / d + 2; else hh = (r - g) / d + 4;
-          bins[Math.floor(((hh * 60 + 360) % 360) / 30)]++;
-        }
-      }
-      const n = N * N;
-      const lit = n - dark;
-      const darkFrac = dark / n;
-      const meanSat = lit ? sat / lit : 0;
-      const hues = bins.filter((c) => c > n * 0.04).length;
-      if (darkFrac > 0.5 || darkFrac < 0.03 || meanSat < 0.45 || bright / n > 0.08 || hues < 3) { total = -1; break; }
-      total += meanSat + hues * 0.1 - Math.abs(darkFrac - 0.22);
+      frames.push(frameStats(px, N * N));
+      if (rejects(frames[frames.length - 1])) break; // no need to render the second time step
     }
+    const total = candidateScore(frames);
     // Always repaint, so the 48x48 test render never stays in the corner of the screen.
     this.draw();
     return total;
@@ -359,4 +309,7 @@ export class Renderer {
 
   /** For tests: current internal resolution scale. */
   get resolutionScale() { return this.scale; }
+
+  /** For tests: keep the internal resolution at full size from now on. */
+  fixResolution() { this.adaptive = false; this.scale = 1; this.dirty = true; }
 }
