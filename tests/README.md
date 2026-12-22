@@ -8,7 +8,7 @@ Both jobs, **Build and unit tests** and **Browser tests**, must pass before a pu
 | Unit | `tests/unit/` | Vitest, Node | Seed codes (format, round trips, old codes, rejects), `sanitize`, `randomParams` sweet spots, the seeded random generator, palettes stay blue, green and purple, the Randomize quality check, adaptive resolution (including the two bugs fixed on Dec 21), uniform easing |
 | Functional | `tests/functional/` | Vitest, jsdom | The real `main.ts` with a stand-in renderer: every control, Randomize choosing candidates, share links, the debounced address bar, keyboard shortcuts |
 | End-to-end | `tests/e2e/` | Playwright, Chromium with SwiftShader | The built app in a browser: draws a colourful pattern, Randomize and its calm crossfade, links old and new, the seed screen, pause stops drawing, lost GPU context comes back, phone layout, PNG export, and a frame-cost benchmark |
-| Visual | `tests/visual/` | Playwright, Chromium with SwiftShader | Pixel baselines in `tests/visual/__screenshots__/`: 17 pattern stills at fixed seed codes and a fixed animation time, plus 3 screenshots of the controls |
+| Visual | `tests/visual/` | Playwright, Chromium with SwiftShader | Pixel baselines in `tests/visual/__screenshots__/`: 17 pattern stills at fixed seed codes and a fixed animation time, plus 3 screenshots of the controls (desktop, seed screen, phone) |
 
 ## Run them
 
@@ -28,8 +28,10 @@ pictures on any machine. On a machine where Playwright can't download Chromium, 
 
 ## Visual baselines
 
-CI is the reference machine. Pictures rendered elsewhere (another OS, other fonts, another
-Chromium) can differ from the committed baselines, so check visual changes on CI.
+The pattern stills come out the same on any machine with SwiftShader: the baselines made with
+Chromium 158 on one machine match Chromium 161 on GitHub's runners. The interface screenshots swap
+the system fonts for two bundled fonts (Inter and JetBrains Mono) so they match too. CI is still
+the reference, so check visual changes there.
 
 When a change is meant to change the look:
 
