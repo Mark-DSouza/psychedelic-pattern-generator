@@ -1,0 +1,10 @@
+node_modules
+dist
+*:Zone.Identifier
+cook/stills
+cook/compare
+cook/refs
+test-results
+test-results-baselines
+playwright-report
+blob-report

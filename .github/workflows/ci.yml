@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      update_snapshots:
+        description: Render new visual baselines on CI and upload them as an artifact (nothing is committed)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Cancel superseded runs on pull requests only, so a run on main is never cut off mid-deploy.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Build and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Build
+        run: npx vite build
+      - name: Unit and functional tests
+        run: npm test
+      # The site that the deploy job publishes is this tested build.
+      - name: Keep the build for the deploy job
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end and visual tests
+        id: tests
+        if: ${{ !inputs.update_snapshots }}
+        run: npx playwright test
+
+      # Only after the tests themselves failed (or when asked). It reports to the log only, so the
+      # failing run's report, with each changed picture beside its baseline, is the one uploaded.
+      - name: Render new visual baselines
+        id: baselines
+        if: ${{ !cancelled() && (inputs.update_snapshots || steps.tests.outcome == 'failure') }}
+        run: npx playwright test --project=visual --update-snapshots=all --retries=0 --reporter=list --output=test-results-baselines
+
+      - name: Frame cost in the job summary
+        if: ${{ always() }}
+        run: |
+          if [ -f test-results/perf.json ]; then
+            echo '### Frame cost (median ms per 640x400 frame, SwiftShader)' >> "$GITHUB_STEP_SUMMARY"
+            node -e "const r=require('./test-results/perf.json').medianMsPerFrame;for(const[k,v]of Object.entries(r))console.log('- '+k+': '+v+' ms')" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the test report and diff images
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+      - name: Upload visual baselines rendered on CI
+        if: ${{ !cancelled() && steps.baselines.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-baselines
+          path: tests/visual/__screenshots__/
+          retention-days: 14
+
+  # Publishes main to GitHub Pages (psychedelic.markdsouza434.dev), only once both test jobs pass.
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: [checks, browser]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
