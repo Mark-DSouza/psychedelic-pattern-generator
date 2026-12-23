@@ -22,6 +22,19 @@ npm run test:all # type check, unit, functional, end-to-end and visual tests
 
 See [tests/README.md](tests/README.md) for what each test suite covers and how to update the visual baselines.
 
+## Deploy
+
+Every merge to `main` publishes the site to https://psychedelic.markdsouza434.dev through GitHub Pages. The **Deploy to GitHub Pages** job in `.github/workflows/ci.yml` runs only after **Build and unit tests** and **Browser tests** pass, and it publishes the exact build those tests checked. Pull requests run the tests but never deploy.
+
+One-time setup (repository settings and DNS):
+
+1. **Settings > Pages > Build and deployment > Source:** GitHub Actions.
+2. **Settings > Pages > Custom domain:** `psychedelic.markdsouza434.dev` (add it here before the DNS record).
+3. DNS for `markdsouza434.dev`: a `CNAME` record with name `psychedelic` and target `mark-dsouza.github.io`.
+4. Once GitHub has issued the certificate, tick **Enforce HTTPS** on the same Pages screen.
+
+The build uses a relative base path (`vite.config.ts`), so it works at the domain root with no changes.
+
 ## How it works
 
 - `src/shader.ts`: the pattern. Mirror or kaleidoscope fold, an animated radial twist, three layers of domain-warped noise, colour bands from cosine palettes built in HSV within a cool blue, green and purple range, with hue, saturation and brightness cycling at different rates for many distinct colours with ink outlines and airbrush shading, dark gaps with stippled dots, and shaded orbs and eyes.

@@ -16,7 +16,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Cancel superseded runs on pull requests only, so a run on main is never cut off mid-deploy.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checks:
@@ -36,6 +37,12 @@ jobs:
         run: npx vite build
       - name: Unit and functional tests
         run: npm test
+      # The site that the deploy job publishes is this tested build.
+      - name: Keep the build for the deploy job
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
 
   browser:
     name: Browser tests
@@ -88,3 +95,24 @@ jobs:
           name: visual-baselines
           path: tests/visual/__screenshots__/
           retention-days: 14
+
+  # Publishes main to GitHub Pages (psychedelic.markdsouza434.dev), only once both test jobs pass.
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: [checks, browser]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
